@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · KosKita{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">AREA PENGHUNI</div><h1>{{ title }}</h1><p>{{ description }}</p></div></div>
+{% if section == 'keluhan' %}
+<form class="panel complaint-form" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="complaint">Kirim keluhan kepada pengelola</label>
+  <textarea id="complaint" name="deskripsi_keluhan" maxlength="5000" required placeholder="Jelaskan kendala yang kamu alami..."></textarea>
+  <div class="complaint-actions"><small>Kategori dan tanggapan pengelola belum didukung oleh struktur database saat ini.</small><button class="btn primary" type="submit">Kirim Keluhan</button></div>
+</form>
+{% endif %}
+<section class="panel tenant-table-panel">
+  {% if rows %}
+  <div class="table-wrap"><table><thead><tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}{% if section == 'kamar' %}<th>Kontak pengelola</th>{% endif %}</tr></thead><tbody>
+  {% for row in rows %}<tr>{% for key, label in columns %}<td>{% if key == 'harga_sewa' or key == 'jumlah_tagihan' or key == 'jumlah_pembayaran' %}Rp {{ "{:,.0f}".format(row[key]) }}{% elif key.startswith('status_') %}<span class="status-pill">{{ row[key]|replace('_',' ')|title }}</span>{% else %}{{ row[key] if row[key] is not none else '—' }}{% endif %}</td>{% endfor %}
+    {% if section == 'kamar' %}<td>{% if row.whatsapp_url %}<a class="btn small primary" href="{{ row.whatsapp_url }}" target="_blank" rel="noopener noreferrer">WhatsApp · {{ row.no_telp }}</a>{% else %}Nomor telepon belum tersedia{% endif %}</td>{% endif %}
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% elif section == 'keluhan' %}<div class="empty"><strong>Belum ada keluhan</strong><p>Kirim keluhan melalui formulir di atas jika membutuhkan bantuan.</p></div>
+  {% else %}<div class="empty"><strong>{{ note }}</strong></div>{% endif %}
+</section>
+{% if section == 'keluhan' and rows %}<p class="tenant-note">{{ note }}</p>{% endif %}
+{% if section == 'pembayaran' %}<p class="tenant-note">{{ status_note }}</p>{% endif %}
+{% if section == 'profil' %}<p class="tenant-note">{{ note }}</p>{% endif %}
+{% endblock %}

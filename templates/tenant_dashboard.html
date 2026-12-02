@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Dashboard Penghuni · KosKita{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">AREA PENGHUNI</div><h1>Halo, {{ penghuni.nama_penghuni }}</h1><p>Informasi tempat tinggal dan layanan yang terhubung ke akunmu.</p></div></div>
+<div class="tenant-grid">
+  <section class="panel tenant-card">
+    <div class="panel-heading"><div><h2>Kamar Saya</h2><p>Informasi dari kontrak aktif</p></div><a class="btn" href="{{ url_for('tenant_section', section='kamar') }}">Detail</a></div>
+    {% if room %}
+      <div class="room-title">{{ room.nama_gedung }} <span>· Kamar {{ room.no_kamar }}</span></div>
+      <div class="detail-grid"><div><small>Alamat</small><strong>{{ room.alamat }}</strong></div><div><small>Lantai</small><strong>{{ room.lantai }}</strong></div><div><small>Status kamar</small><strong>{{ room.status_kamar|title }}</strong></div><div><small>Harga sewa</small><strong>Rp {{ "{:,.0f}".format(room.harga_sewa) }}</strong></div><div><small>Mulai kontrak</small><strong>{{ room.tanggal_mulai }}</strong></div><div><small>Berakhir</small><strong>{{ room.tanggal_selesai }}</strong></div></div>
+    {% else %}<div class="empty compact">Belum ada kamar yang ditetapkan melalui kontrak aktif.</div>{% endif %}
+  </section>
+  <section class="panel tenant-card">
+    <div class="panel-heading"><div><h2>Pengelola Kos</h2><p>Kontak pengelola gedung tempat tinggalmu</p></div></div>
+    {% if room %}
+      <div class="manager-name">{{ room.nama_pemilik }}</div>
+      <p class="contact-value">{{ room.no_telp or 'Nomor telepon belum tersedia' }}</p>
+      {% if room.whatsapp_url %}<a class="btn primary" href="{{ room.whatsapp_url }}" target="_blank" rel="noopener noreferrer">Hubungi via WhatsApp</a>{% endif %}
+    {% else %}<div class="empty compact">Informasi pengelola tersedia setelah kamar ditetapkan.</div>{% endif %}
+  </section>
+  <section class="panel tenant-card">
+    <div class="panel-heading"><div><h2>Fasilitas Kamar</h2><p>Hanya fasilitas kamar yang kamu tempati</p></div><a class="btn" href="{{ url_for('tenant_section', section='fasilitas') }}">Lihat semua</a></div>
+    {% if facilities %}<ul class="tenant-list">{% for item in facilities[:5] %}<li><span>{{ item.nama_fasilitas }}</span><span class="status-pill">{{ item.kondisi }}</span></li>{% endfor %}</ul>{% else %}<div class="empty compact">Belum ada fasilitas kamar yang tercatat.</div>{% endif %}
+  </section>
+  <section class="panel tenant-card">
+    <div class="panel-heading"><div><h2>Tagihan Saya</h2><p>{{ unpaid_count }} tagihan belum lunas</p></div><a class="btn" href="{{ url_for('tenant_section', section='tagihan') }}">Lihat semua</a></div>
+    {% if invoices %}<ul class="tenant-list">{% for item in invoices[:4] %}<li><span>Periode {{ item.bulan_tagihan }} · Rp {{ "{:,.0f}".format(item.jumlah_tagihan) }}</span><span class="status-pill">{{ item.status_tagihan|replace('_',' ')|title }}</span></li>{% endfor %}</ul>{% else %}<div class="empty compact">Belum ada tagihan untuk akunmu.</div>{% endif %}
+  </section>
+  <section class="panel tenant-card">
+    <div class="panel-heading"><div><h2>Keluhan Terbaru</h2><p>Status penanganan keluhanmu</p></div><a class="btn" href="{{ url_for('tenant_section', section='keluhan') }}">Keluhan Saya</a></div>
+    {% if complaints %}<ul class="tenant-list">{% for item in complaints %}<li><span>{{ item.tanggal_keluhan }} · {{ item.deskripsi_keluhan|truncate(70) }}</span><span class="status-pill">{{ item.status_keluhan|title }}</span></li>{% endfor %}</ul>{% else %}<div class="empty compact">Belum ada keluhan yang diajukan.</div>{% endif %}
+  </section>
+</div>
+{% endblock %}

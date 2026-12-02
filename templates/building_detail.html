@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Detail {{ building.nama_gedung }} · KosKita{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><div class="eyebrow">DETAIL GEDUNG KOS</div><h1>{{ building.nama_gedung }}</h1><p>ID gedung {{ building.id_gedung }}</p></div>
+  <a class="btn primary" href="{{ url_for('edit_data', table='gedung_kos', record_id=building.id_gedung) }}">Edit gedung dan pemilik</a>
+</div>
+<div class="panel data-form">
+  <div class="field"><label>Nama gedung</label><input type="text" value="{{ building.nama_gedung }}" readonly></div>
+  <div class="field"><label>Alamat</label><textarea readonly>{{ building.alamat }}</textarea></div>
+  <div class="field"><label>Total kamar</label><input type="text" value="{{ building.total_kamar }}" readonly></div>
+  <div class="field"><label>Jumlah lantai</label><input type="text" value="{{ building.jumlah_lantai }}" readonly></div>
+  <div class="field"><label>Jumlah kamar tercatat</label><input type="text" value="{{ room_count }}" readonly></div>
+</div>
+<div class="page-heading"><div><h2>Pemilik / penanggung jawab</h2></div></div>
+<div class="panel data-form">
+  <div class="field"><label>Nama pemilik / penanggung jawab</label><input type="text" value="{{ building.nama_pemilik }}" readonly></div>
+  <div class="field"><label>Nomor telepon / kontak</label><input type="text" value="{{ building.no_telp }}" readonly></div>
+</div>
+<div class="form-actions"><a class="btn" href="{{ url_for('list_data', table='gedung_kos') }}">Kembali ke daftar gedung</a></div>
+{% endblock %}
