@@ -1,7 +1,6 @@
-KOSKITA MANAGER - VERSI ALTERNATIF
+KOSKITA MANAGER 
 =================================
 
-Versi ini dibuat sebagai aplikasi TERPISAH. Folder dan database KosKita lama tidak perlu dihapus atau ditimpa. Aplikasi alternatif berjalan di port 5001, sehingga aplikasi lama tetap dapat memakai port 5000.
 
 FITUR
 -----
@@ -20,7 +19,7 @@ FITUR
 PERSIAPAN
 ---------
 1. Ekstrak ZIP ini ke folder baru, misalnya:
-   C:\python\UAS BASIS DATA\KosKita_Alternatif
+   C:\python\UAS BASIS DATA\KosKita
 
 2. Pastikan Laragon dan MySQL aktif.
 
@@ -34,7 +33,7 @@ PERSIAPAN
    Jangan arahkan DB_NAME ke database asli jika tujuanmu menjaga aplikasi lama tetap terpisah.
 
 4. Buka CMD/Laragon Terminal:
-   cd /d "C:\python\UAS BASIS DATA\KosKita_Alternatif"
+   cd /d "C:\python\UAS BASIS DATA\KosKita"
    python -m venv venv
    venv\Scripts\activate.bat
    python -m pip install -r requirements.txt
