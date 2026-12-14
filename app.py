@@ -4,6 +4,7 @@ import csv
 import io
 import secrets
 import re
+import calendar
 
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -149,7 +150,7 @@ TABLES = {
             ("id_tagihan", "Tagihan", "fk:tagihan_bulanan:id_tagihan:id_tagihan", True),
             ("tanggal_pembayaran", "Tanggal pembayaran", "date", True),
             ("jumlah_pembayaran", "Jumlah pembayaran", "number", True),
-            ("metode_pembayaran", "Metode pembayaran", "text", True),
+            ("metode_pembayaran", "Metode pembayaran (simulasi)", "select:Tunai|Transfer Bank|QRIS (Simulasi)", True),
         ],
     },
 
@@ -947,6 +948,8 @@ def tenant_section(section):
                         p.tanggal_pembayaran,
                         p.jumlah_pembayaran,
                         p.metode_pembayaran,
+                        t.id_tagihan,
+                        t.bulan_tagihan,
                         t.status_tagihan
                     FROM pembayaran p
                     JOIN tagihan_bulanan t ON t.id_tagihan=p.id_tagihan
@@ -962,13 +965,12 @@ def tenant_section(section):
                     ("tanggal_pembayaran", "Tanggal"),
                     ("jumlah_pembayaran", "Nominal"),
                     ("metode_pembayaran", "Metode"),
+                    ("id_tagihan", "ID tagihan"),
+                    ("bulan_tagihan", "Periode tagihan"),
+                    ("status_tagihan", "Status tagihan"),
                 ]
 
                 note = "Belum ada pembayaran yang tercatat." if not rows else None
-
-                status_note = (
-                    "Status transaksi pembayaran tidak tersedia pada struktur database saat ini."
-                )
 
             elif section == "keluhan":
 
@@ -1087,38 +1089,47 @@ def tenant_section(section):
 # FUNGSI DATA MASTER
 # ============================================================
 
+
 def get_options(kind, owner_table=None, record=None):
     parts = kind.split(":")
     table, pk, label = parts[1], parts[2], parts[3]
     conn = db()
+
     try:
         with conn.cursor() as cur:
             if table == "kamar":
                 sql = """
                     SELECT k.id_kamar AS id,
-                           CONCAT(g.nama_gedung, ' - Kamar ', k.no_kamar) AS label
+                           CONCAT(g.nama_gedung, ' - Kamar ', k.no_kamar) AS label,
+                           k.harga_sewa AS price
                     FROM kamar k
                     JOIN gedung_kos g ON g.id_gedung=k.id_gedung
                     WHERE 1=1
                 """
                 params = []
+
                 if owner_table == "kontrak_sewa":
-                    current_id = record.get("id_kontrak") if record else None
                     sql += """ AND (
                         (k.status_kamar='tersedia' AND NOT EXISTS (
                             SELECT 1 FROM kontrak_sewa ks
-                            WHERE ks.id_kamar=k.id_kamar AND ks.status_kontrak='aktif'
+                            WHERE ks.id_kamar=k.id_kamar
+                            AND ks.status_kontrak='aktif'
                         ))
                         OR k.id_kamar=%s
                     )"""
                     params.append(record.get("id_kamar") if record else -1)
+
                 sql += " ORDER BY g.nama_gedung, k.no_kamar"
                 cur.execute(sql, params)
                 return cur.fetchall()
 
             if owner_table == "akun_pengguna" and table in ("penghuni", "pemilik"):
-                current_fk = record.get("id_penghuni" if table == "penghuni" else "id_pemilik") if record else None
+                current_fk = record.get(
+                    "id_penghuni" if table == "penghuni" else "id_pemilik"
+                ) if record else None
+
                 fk_col = "id_penghuni" if table == "penghuni" else "id_pemilik"
+
                 cur.execute(
                     f"""SELECT t.`{pk}` AS id, t.`{label}` AS label
                         FROM `{table}` t
@@ -1131,12 +1142,69 @@ def get_options(kind, owner_table=None, record=None):
                 )
                 return cur.fetchall()
 
+            if owner_table == "pembayaran" and table == "tagihan_bulanan":
+                current_payment_id = (
+                    record.get("id_pembayaran") if record else None
+                )
+
+                cur.execute("""
+                    SELECT t.id_tagihan AS id,
+                           CONCAT(
+                               'Tagihan #', t.id_tagihan,
+                               ' · ', p.nama_penghuni,
+                               ' · ', DATE_FORMAT(t.bulan_tagihan, '%%b %%Y'),
+                               ' · Sisa Rp ',
+                               FORMAT(
+                                   GREATEST(
+                                       t.jumlah_tagihan
+                                       - COALESCE(x.total_bayar, 0)
+                                       + COALESCE(cp.jumlah_pembayaran, 0),
+                                       0
+                                   ), 0
+                               )
+                           ) AS label,
+                           GREATEST(
+                               t.jumlah_tagihan
+                               - COALESCE(x.total_bayar, 0)
+                               + COALESCE(cp.jumlah_pembayaran, 0),
+                               0
+                           ) AS remaining
+                    FROM tagihan_bulanan t
+                    JOIN kontrak_sewa ks
+                        ON ks.id_kontrak = t.id_kontrak
+                    JOIN penghuni p
+                        ON p.id_penghuni = ks.id_penghuni
+                    LEFT JOIN (
+                        SELECT id_tagihan,
+                               SUM(jumlah_pembayaran) AS total_bayar
+                        FROM pembayaran
+                        GROUP BY id_tagihan
+                    ) x ON x.id_tagihan = t.id_tagihan
+                    LEFT JOIN pembayaran cp
+                        ON cp.id_pembayaran = %s
+                        AND cp.id_tagihan = t.id_tagihan
+                    WHERE GREATEST(
+                        t.jumlah_tagihan - COALESCE(x.total_bayar, 0), 0
+                    ) > 0
+                    OR t.id_tagihan = (
+                        SELECT id_tagihan
+                        FROM pembayaran
+                        WHERE id_pembayaran = %s
+                    )
+                    ORDER BY t.tanggal_jatuh_tempo, t.id_tagihan
+                """, (current_payment_id, current_payment_id))
+
+                return cur.fetchall()
+
             cur.execute(
-                f"SELECT `{pk}` AS id, `{label}` AS label FROM `{table}` ORDER BY `{pk}` DESC"
+                f"SELECT `{pk}` AS id, `{label}` AS label "
+                f"FROM `{table}` ORDER BY `{pk}` DESC"
             )
             return cur.fetchall()
+
     finally:
         conn.close()
+
 
 
 def attach_room_labels(table, rows):
@@ -1173,6 +1241,48 @@ def attach_room_labels(table, rows):
         return rows
     finally:
         conn.close()
+
+
+def add_months(base_date, months):
+    """Tambah bulan kalender dengan menjaga tanggal tetap valid."""
+    month_index = base_date.month - 1 + months
+    year = base_date.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(base_date.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def create_contract_invoices(cur, contract_id, room_id, start_date, duration_months):
+    """Buat satu tagihan per bulan berdasarkan harga kamar."""
+    cur.execute("SELECT harga_sewa FROM kamar WHERE id_kamar=%s", (room_id,))
+    room = cur.fetchone()
+    if not room:
+        raise ValueError("Kamar tidak ditemukan.")
+    monthly_price = Decimal(str(room["harga_sewa"]))
+    if monthly_price <= 0:
+        raise ValueError("Harga sewa kamar harus lebih dari nol.")
+
+    for month_offset in range(duration_months):
+        period_date = add_months(start_date, month_offset)
+        cur.execute("""
+            INSERT INTO tagihan_bulanan
+                (id_kontrak, bulan_tagihan, jumlah_tagihan, tanggal_jatuh_tempo, status_tagihan)
+            VALUES (%s, %s, %s, %s, 'belum_bayar')
+        """, (contract_id, period_date, monthly_price, period_date))
+
+    return monthly_price * duration_months
+
+
+def parse_contract_dates(form):
+    try:
+        start_date = date.fromisoformat(form.get("tanggal_mulai", ""))
+        duration = int(form.get("durasi_bulan", "1"))
+    except (TypeError, ValueError):
+        raise ValueError("Tanggal mulai atau durasi sewa tidak valid.")
+    if duration < 1 or duration > 36:
+        raise ValueError("Durasi sewa harus antara 1 sampai 36 bulan.")
+    end_date = add_months(start_date, duration)
+    return start_date, end_date, duration
 
 
 def sync_room_status(cur, room_id):
@@ -1676,6 +1786,17 @@ def validate_account_role():
     penghuni_id = request.form.get(
         "id_penghuni", ""
     ).strip()
+    pemilik_id = request.form.get(
+        "id_pemilik", ""
+    ).strip()
+
+    # Tepat satu relasi harus dipilih: pemilik ATAU penghuni.
+    if bool(penghuni_id) == bool(pemilik_id):
+        flash(
+            "Pilih tepat satu: hubungkan ke Pemilik atau Penghuni, jangan keduanya.",
+            "error"
+        )
+        return False
 
     if role not in ("admin", "penghuni"):
         flash(
@@ -1687,10 +1808,16 @@ def validate_account_role():
 
     if role == "penghuni" and not penghuni_id:
         flash(
-            "Akun Penghuni wajib dihubungkan dengan data penghuni.",
+            "Role Penghuni harus dihubungkan dengan satu data Penghuni.",
             "error"
         )
+        return False
 
+    if role == "admin" and not pemilik_id:
+        flash(
+            "Role Admin harus dihubungkan dengan satu data Pemilik.",
+            "error"
+        )
         return False
 
     return True
@@ -1723,6 +1850,8 @@ def add_data(table):
         for name, label, kind, required in config["fields"]:
 
             value = request.form.get(name, "").strip()
+            if table == "tagihan_bulanan" and name == "status_tagihan":
+                value = "belum_bayar"
 
             if name == "password":
 
@@ -1776,9 +1905,15 @@ def add_data(table):
         conn = db()
 
         try:
+            if table in ("kontrak_sewa", "pembayaran"):
+                conn.autocommit(False)
             with conn.cursor() as cur:
                 if table == "kontrak_sewa":
                     room_id = request.form.get("id_kamar", type=int)
+                    start_date, end_date, duration_months = parse_contract_dates(request.form)
+                    # tanggal selesai dihitung server, bukan dipercaya dari browser
+                    values[columns.index("tanggal_mulai")] = start_date
+                    values[columns.index("tanggal_selesai")] = end_date
                     cur.execute("SELECT status_kamar FROM kamar WHERE id_kamar=%s FOR UPDATE", (room_id,))
                     selected_room = cur.fetchone()
                     cur.execute("SELECT COUNT(*) AS total FROM kontrak_sewa WHERE id_kamar=%s AND status_kontrak='aktif'", (room_id,))
@@ -1786,7 +1921,13 @@ def add_data(table):
                     if not selected_room or selected_room["status_kamar"] != "tersedia" or active_count:
                         raise ValueError("Kamar sudah tidak tersedia. Pilih kamar lain.")
                 if table == "pembayaran":
-                    validate_payment_amount(cur, int(request.form.get("id_tagihan")), float(request.form.get("jumlah_pembayaran", 0)))
+                    invoice_id = request.form.get("id_tagihan", type=int)
+                    if not invoice_id:
+                        raise ValueError("Pilih tagihan yang akan dibayar.")
+                    allowed_methods = {"Tunai", "Transfer Bank", "QRIS (Simulasi)"}
+                    if request.form.get("metode_pembayaran") not in allowed_methods:
+                        raise ValueError("Pilih metode pembayaran simulasi yang tersedia.")
+                    validate_payment_amount(cur, invoice_id, request.form.get("jumlah_pembayaran", 0))
 
                 cur.execute(
                     f"""
@@ -1796,7 +1937,13 @@ def add_data(table):
                     values
                 )
                 if table == "kontrak_sewa":
-                    sync_room_status(cur, request.form.get("id_kamar", type=int))
+                    contract_id = cur.lastrowid
+                    total_contract = create_contract_invoices(
+                        cur, contract_id, room_id, start_date, duration_months
+                    )
+                    sync_room_status(cur, room_id)
+                    log_activity(cur, "otomatis", "tagihan_bulanan",
+                                  f"Membuat {duration_months} tagihan untuk kontrak ID {contract_id}; total Rp {total_contract:,.0f}")
                 if table == "pembayaran":
                     sync_invoice_status(cur, request.form.get("id_tagihan", type=int))
 
@@ -1807,14 +1954,20 @@ def add_data(table):
                     f"Tambah data ID {cur.lastrowid}"
                 )
 
+            if table in ("kontrak_sewa", "pembayaran"):
+                conn.commit()
             flash(
-                "Data berhasil ditambahkan.",
+                "Kontrak berhasil ditambahkan dan tagihan bulanan dibuat otomatis." if table == "kontrak_sewa" else "Data berhasil ditambahkan.",
                 "success"
             )
 
         except ValueError as exc:
+            if table in ("kontrak_sewa", "pembayaran"):
+                conn.rollback()
             flash(str(exc), "error")
         except Exception:
+            if table in ("kontrak_sewa", "pembayaran"):
+                conn.rollback()
             app.logger.exception(
                 "Gagal menambah data pada %s",
                 table
@@ -2131,6 +2284,9 @@ def edit_data(table, record_id):
 
         for name, label, kind, required in config["fields"]:
 
+            if table == "tagihan_bulanan" and name == "status_tagihan":
+                continue
+
             value = request.form.get(name, "").strip()
 
             if name == "password":
@@ -2177,10 +2333,17 @@ def edit_data(table, record_id):
         conn = db()
 
         try:
+            if table == "pembayaran":
+                conn.autocommit(False)
             with conn.cursor() as cur:
                 old_invoice_id = record.get("id_tagihan") if table == "pembayaran" else None
                 new_invoice_id = request.form.get("id_tagihan", type=int) if table == "pembayaran" else None
                 if table == "pembayaran":
+                    allowed_methods = {"Tunai", "Transfer Bank", "QRIS (Simulasi)"}
+                    if not new_invoice_id:
+                        raise ValueError("Pilih tagihan yang akan dibayar.")
+                    if request.form.get("metode_pembayaran") not in allowed_methods:
+                        raise ValueError("Pilih metode pembayaran simulasi yang tersedia.")
                     validate_payment_amount(cur, new_invoice_id, request.form.get("jumlah_pembayaran", 0), record_id)
 
                 if table == "kamar":
@@ -2190,6 +2353,12 @@ def edit_data(table, record_id):
 
                 old_room_id = record.get("id_kamar") if table == "kontrak_sewa" else None
                 new_room_id = request.form.get("id_kamar", type=int) if table == "kontrak_sewa" else None
+                if table == "kontrak_sewa":
+                    cur.execute("SELECT COUNT(*) AS total FROM tagihan_bulanan WHERE id_kontrak=%s", (record_id,))
+                    if cur.fetchone()["total"]:
+                        submitted_start, submitted_end, _ = parse_contract_dates(request.form)
+                        if str(record.get("tanggal_mulai")) != submitted_start.isoformat() or str(record.get("tanggal_selesai")) != submitted_end.isoformat():
+                            raise ValueError("Tanggal kontrak yang sudah memiliki tagihan tidak dapat diubah agar riwayat tagihan tetap konsisten.")
                 if table == "kontrak_sewa" and new_room_id != old_room_id:
                     cur.execute("SELECT status_kamar FROM kamar WHERE id_kamar=%s FOR UPDATE", (new_room_id,))
                     selected_room = cur.fetchone()
@@ -2220,14 +2389,20 @@ def edit_data(table, record_id):
                     f"Edit data ID {record_id}"
                 )
 
+            if table == "pembayaran":
+                conn.commit()
             flash(
                 "Data berhasil diperbarui.",
                 "success"
             )
 
         except ValueError as exc:
+            if table == "pembayaran":
+                conn.rollback()
             flash(str(exc), "error")
         except Exception:
+            if table == "pembayaran":
+                conn.rollback()
             app.logger.exception(
                 "Gagal mengedit data pada %s",
                 table
