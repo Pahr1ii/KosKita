@@ -21,6 +21,6 @@
   {% else %}<div class="empty"><strong>{{ note }}</strong></div>{% endif %}
 </section>
 {% if section == 'keluhan' and rows %}<p class="tenant-note">{{ note }}</p>{% endif %}
-{% if section == 'pembayaran' %}<p class="tenant-note">{{ status_note }}</p>{% endif %}
+{% if section == 'pembayaran' and status_note %}<p class="tenant-note">{{ status_note }}</p>{% endif %}
 {% if section == 'profil' %}<p class="tenant-note">{{ note }}</p>{% endif %}
 {% endblock %}
